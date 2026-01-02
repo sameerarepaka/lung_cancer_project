@@ -1,43 +1,62 @@
-from flask import Flask, request, render_template
+from flask import Flask, render_template, request
 import pickle
-import numpy as np
-
+import os
 app = Flask(__name__)
 
-# Load the saved model and scaler
+# Load trained model and scaler
 model = pickle.load(open("lung_model.pkl", "rb"))
 scaler = pickle.load(open("scaler.pkl", "rb"))
 
-# Function to convert input to float or 0/1
-def convert_input(value):
-    value = value.strip().lower()
-    if value in ['yes', '1']:
-        return 1
-    elif value in ['no', '0']:
-        return 0
-    else:
-        try:
-            return float(value)
-        except ValueError:
-            return 0  # fallback if invalid
-
-@app.route('/')
+@app.route("/")
 def home():
     return render_template("index.html")
 
-@app.route('/predict', methods=['POST'])
+
+@app.route("/predict", methods=["POST"])
 def predict():
-    # Convert form values using convert_input
-    features = [convert_input(x) for x in request.form.values()]
-    
-    # Scale features
-    final_features = scaler.transform([features])
-    
-    # Predict
-    prediction = model.predict(final_features)
-    output = "Cancer Detected" if prediction[0] == 1 else "No Cancer Detected"
-    
-    return render_template("index.html", prediction_text=output)
+    try:
+        fields = [
+            "gender", "age", "smoking", "yellow_fingers", "anxiety",
+            "peer_pressure", "chronic_disease", "fatigue", "allergy",
+            "wheezing", "alcohol", "coughing", "shortness_breath",
+            "swallowing_difficulty", "chest_pain"
+        ]
+
+        # Validate empty inputs
+        for field in fields:
+            if request.form[field].strip() == "":
+                return render_template(
+                    "index.html",
+                    prediction_text="⚠️ Please fill in all fields before predicting"
+                )
+
+        # Convert inputs to float
+        features = [float(request.form[field]) for field in fields]
+
+        # Scale features
+        scaled_features = scaler.transform([features])
+
+        # Get probability (for class = 1 → Cancer)
+        probability = model.predict_proba(scaled_features)[0][1]
+
+        # Probability-based decision
+        if probability >= 0.7:
+            result = f"🔴 High Risk: Lung Cancer Detected (Probability: {probability:.2f})"
+        elif probability >= 0.4:
+            result = f"🟠 Moderate Risk: Medical Check Recommended (Probability: {probability:.2f})"
+        else:
+            result = f"🟢 Low Risk: No Lung Cancer (Probability: {probability:.2f})"
+
+        return render_template("index.html", prediction_text=result)
+
+    except Exception:
+        return render_template(
+            "index.html",
+            prediction_text="⚠️ Invalid input. Please enter numeric values only."
+        )
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
+    
